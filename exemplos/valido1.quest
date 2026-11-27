@@ -1,0 +1,28 @@
+// Batalha contra o Slime: declarações, grind (laço), encounter/flee e say
+quest BatalhaSlime {
+    equip hp vidaHeroi = 120;
+    equip hp vidaSlime = 45;
+    equip hp ataque = 12;
+    equip hp turno = 0;
+    equip flag venceu = defeat;
+    equip scroll heroi = "Ayla";
+
+    say "Um Slime selvagem apareceu!";
+
+    grind (vidaSlime > 0 && vidaHeroi > 0) {
+        turno = turno + 1;
+        vidaSlime = vidaSlime - ataque * 2;
+        encounter (turno % 3 == 0) {      // a cada 3 turnos o slime contra-ataca
+            vidaHeroi = vidaHeroi - 15;
+        }
+    }
+
+    encounter (vidaSlime <= 0) {
+        venceu = victory;
+        say heroi + " venceu em " + turno + " turnos!";
+    } flee {
+        say "GAME OVER";
+    }
+
+    say venceu;
+}

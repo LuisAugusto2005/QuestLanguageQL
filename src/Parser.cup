@@ -1,0 +1,175 @@
+/* Analisador sintático da linguagem Quest.
+   O CUP lê esta gramática e gera:
+     Parser.java : o parser LALR(1), com as tabelas de ações e desvios
+     sym.java    : o código numérico de cada token (usado também pelo Lexer)
+   Cada regra tem uma ação entre {: e :} que monta um nó da árvore sintática (No.java).
+   Em "ID:n", n é o valor do token e nleft/nright são a linha e a coluna dele. */
+
+import java_cup.runtime.Symbol;
+
+parser code {:
+    private Diagnosticos diag;
+
+    /** true quando um erro sintático impediu o parser de continuar até o fim. */
+    public boolean abortado = false;
+
+    public Parser(Lexer lexer, Diagnosticos diag) {
+        super(lexer);
+        this.diag = diag;
+    }
+
+    /** Chamado pelo CUP a cada erro sintático, antes de tentar se recuperar. */
+    @Override
+    public void syntax_error(Symbol s) {
+        diag.sintatico(s.left, s.right,
+                "encontrei " + Tokens.descrever(s) + ", mas esperava " + Tokens.listar(esperados()));
+    }
+
+    /** Terminais que o parser aceitaria no estado atual (o expected_token_ids() do CUP 11b deixa alguns de fora). */
+    private java.util.List<Integer> esperados() {
+        java.util.List<Integer> lista = new java.util.ArrayList<>();
+        for (int t = 0; t < sym.terminalNames.length; t++) {
+            if (t != sym.error && aceitaria(t)) lista.add(t);
+        }
+        return lista;
+    }
+
+    /** Simula o parser LALR numa cópia da pilha de estados: reduz até conseguir empilhar t (true) ou dar erro (false). */
+    private boolean aceitaria(int t) {
+        java.util.ArrayList<Integer> estados = new java.util.ArrayList<>();
+        for (Object o : stack) estados.add(((Symbol) o).parse_state);
+        while (!estados.isEmpty()) {
+            int acao = get_action(estados.get(estados.size() - 1), t);
+            if (acao > 0) return true;           // empilha (shift)
+            if (acao == 0) return false;         // erro
+            int producao = -acao - 1;            // reduz (reduce)
+            for (int i = 0; i < production_tab[producao][1]; i++) estados.remove(estados.size() - 1);
+            if (estados.isEmpty()) return false;
+            int desvio = get_reduce(estados.get(estados.size() - 1), production_tab[producao][0]);
+            if (desvio < 0) return false;
+            estados.add(desvio);
+        }
+        return false;
+    }
+
+    /** Chamado quando não há como se recuperar (o erro já foi reportado em syntax_error). */
+    @Override
+    public void unrecovered_syntax_error(Symbol s) {
+        abortado = true;
+    }
+:};
+
+/* ---------- Terminais (tokens que vêm do Lexer) ---------- */
+
+terminal            QUEST, EQUIP, HP, FLAG, SCROLL, ENCOUNTER, FLEE, GRIND, SAY, VICTORY, DEFEAT;
+terminal            ABRE_PAR, FECHA_PAR, ABRE_CHAVE, FECHA_CHAVE, PONTO_VIRGULA, ATRIB;
+terminal            MAIS, MENOS, VEZES, DIVIDE, RESTO;
+terminal            IGUAL, DIFERENTE, MENOR, MENOR_IGUAL, MAIOR, MAIOR_IGUAL;
+terminal            E_LOGICO, OU_LOGICO, NAO;
+terminal            MENOS_UNARIO;        /* não vem do Lexer: só dá precedência ao "-x" */
+terminal String     ID, TEXTO;
+terminal Integer    NUM;
+
+/* ---------- Não terminais (e o tipo de nó que cada um devolve) ---------- */
+
+non terminal No.Programa  programa;
+non terminal No.Bloco     bloco, comandos;
+non terminal No           comando, declaracao, atribuicao, se, enquanto, escreva;
+non terminal No.Expr      expr;
+non terminal Tipo         tipo;
+
+/* ---------- Precedência (da menor para a maior) ---------- */
+
+precedence left     OU_LOGICO;
+precedence left     E_LOGICO;
+precedence nonassoc IGUAL, DIFERENTE;
+precedence nonassoc MENOR, MENOR_IGUAL, MAIOR, MAIOR_IGUAL;
+precedence left     MAIS, MENOS;
+precedence left     VEZES, DIVIDE, RESTO;
+precedence right    NAO, MENOS_UNARIO;
+
+start with programa;
+
+/* ---------- Regras ---------- */
+
+programa   ::= QUEST ID:n bloco:b
+                 {: RESULT = new No.Programa(n, b, nleft, nright); :}
+             ;
+
+bloco      ::= ABRE_CHAVE:a comandos:c FECHA_CHAVE
+                 {: c.posicionar(aleft, aright); RESULT = c; :}
+             ;
+
+comandos   ::= comandos:lista comando:c
+                 {: if (c != null) lista.adicionar(c); RESULT = lista; :}
+             | /* vazio */
+                 {: RESULT = new No.Bloco(); :}
+             ;
+
+comando    ::= declaracao:c   {: RESULT = c; :}
+             | atribuicao:c   {: RESULT = c; :}
+             | se:c           {: RESULT = c; :}
+             | enquanto:c     {: RESULT = c; :}
+             | escreva:c      {: RESULT = c; :}
+             | bloco:c        {: RESULT = c; :}
+             | error PONTO_VIRGULA
+                 {: RESULT = null; /* recuperação: descarta tudo até o próximo ';' */ :}
+             ;
+
+declaracao ::= EQUIP tipo:t ID:n PONTO_VIRGULA
+                 {: RESULT = new No.Declaracao(t, n, null, nleft, nright); :}
+             | EQUIP tipo:t ID:n ATRIB expr:v PONTO_VIRGULA
+                 {: RESULT = new No.Declaracao(t, n, v, nleft, nright); :}
+             ;
+
+tipo       ::= HP      {: RESULT = Tipo.HP; :}
+             | FLAG    {: RESULT = Tipo.FLAG; :}
+             | SCROLL  {: RESULT = Tipo.SCROLL; :}
+             ;
+
+atribuicao ::= ID:n ATRIB expr:v PONTO_VIRGULA
+                 {: RESULT = new No.Atribuicao(n, v, nleft, nright); :}
+             ;
+
+se         ::= ENCOUNTER:k ABRE_PAR expr:c FECHA_PAR bloco:b
+                 {: RESULT = new No.Se(c, b, null, kleft, kright); :}
+             | ENCOUNTER:k ABRE_PAR expr:c FECHA_PAR bloco:b FLEE bloco:s
+                 {: RESULT = new No.Se(c, b, s, kleft, kright); :}
+             | ENCOUNTER:k ABRE_PAR expr:c FECHA_PAR bloco:b FLEE se:s
+                 {: RESULT = new No.Se(c, b, s, kleft, kright); :}
+             | ENCOUNTER error bloco
+                 {: RESULT = null; /* recuperação: condição mal escrita */ :}
+             ;
+
+enquanto   ::= GRIND:k ABRE_PAR expr:c FECHA_PAR bloco:b
+                 {: RESULT = new No.Enquanto(c, b, kleft, kright); :}
+             | GRIND error bloco
+                 {: RESULT = null; /* recuperação: condição mal escrita */ :}
+             ;
+
+escreva    ::= SAY:k expr:v PONTO_VIRGULA
+                 {: RESULT = new No.Escreva(v, kleft, kright); :}
+             ;
+
+expr       ::= expr:a OU_LOGICO:o   expr:b  {: RESULT = new No.Binaria("||", a, b, oleft, oright); :}
+             | expr:a E_LOGICO:o    expr:b  {: RESULT = new No.Binaria("&&", a, b, oleft, oright); :}
+             | expr:a IGUAL:o       expr:b  {: RESULT = new No.Binaria("==", a, b, oleft, oright); :}
+             | expr:a DIFERENTE:o   expr:b  {: RESULT = new No.Binaria("!=", a, b, oleft, oright); :}
+             | expr:a MENOR:o       expr:b  {: RESULT = new No.Binaria("<",  a, b, oleft, oright); :}
+             | expr:a MENOR_IGUAL:o expr:b  {: RESULT = new No.Binaria("<=", a, b, oleft, oright); :}
+             | expr:a MAIOR:o       expr:b  {: RESULT = new No.Binaria(">",  a, b, oleft, oright); :}
+             | expr:a MAIOR_IGUAL:o expr:b  {: RESULT = new No.Binaria(">=", a, b, oleft, oright); :}
+             | expr:a MAIS:o        expr:b  {: RESULT = new No.Binaria("+",  a, b, oleft, oright); :}
+             | expr:a MENOS:o       expr:b  {: RESULT = new No.Binaria("-",  a, b, oleft, oright); :}
+             | expr:a VEZES:o       expr:b  {: RESULT = new No.Binaria("*",  a, b, oleft, oright); :}
+             | expr:a DIVIDE:o      expr:b  {: RESULT = new No.Binaria("/",  a, b, oleft, oright); :}
+             | expr:a RESTO:o       expr:b  {: RESULT = new No.Binaria("%",  a, b, oleft, oright); :}
+             | NAO:o   expr:a                       {: RESULT = new No.Unaria("!", a, oleft, oright); :}
+             | MENOS:o expr:a                       {: RESULT = new No.Unaria("-", a, oleft, oright); :}  %prec MENOS_UNARIO
+             | ABRE_PAR expr:e FECHA_PAR            {: RESULT = e; :}
+             | NUM:v      {: RESULT = new No.Literal(Tipo.HP, v, vleft, vright); :}
+             | TEXTO:v    {: RESULT = new No.Literal(Tipo.SCROLL, v, vleft, vright); :}
+             | VICTORY:v  {: RESULT = new No.Literal(Tipo.FLAG, true, vleft, vright); :}
+             | DEFEAT:v   {: RESULT = new No.Literal(Tipo.FLAG, false, vleft, vright); :}
+             | ID:n       {: RESULT = new No.Variavel(n, nleft, nright); :}
+             ;

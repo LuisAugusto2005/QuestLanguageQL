@@ -1,0 +1,18 @@
+// Erros semânticos: o código está bem escrito (sintaxe ok), mas não faz sentido
+quest Semantico {
+    equip hp vida = 100;
+    equip flag vivo = victory;
+    equip hp vida = 50;            // vida já existe neste escopo
+    vida = "cem";                  // scroll numa variável hp
+    mana = 30;                     // mana nunca foi declarada
+    encounter (vida) {             // a condição precisa ser flag
+        equip hp cura = 20;
+    }
+    vida = vida + cura;            // cura só existia dentro do encounter
+    vivo = vivo + 1;               // '+' não soma flag com hp
+    equip hp dano = vida / 0;      // divisão por zero
+    equip scroll nome;
+    say nome;                      // aviso: nome ainda não tem valor
+    grind (vivo && vida) { }       // '&&' com hp
+    say Semantico;                 // nome da quest não é variável
+}

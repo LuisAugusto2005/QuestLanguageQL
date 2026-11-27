@@ -1,0 +1,29 @@
+// Loja do vilarejo: escopos aninhados, flee encounter encadeado e operadores lógicos
+quest LojaDoVilarejo {
+    equip hp ouro = 350;
+    equip hp preco = 120;
+    equip flag temCupom = victory;
+    equip scroll item;
+
+    encounter (temCupom) {
+        equip hp desconto = 20;               // só existe dentro deste bloco
+        preco = preco - preco * desconto / 100;
+    }
+
+    encounter (ouro >= preco * 2) {
+        item = "Espada Lendária";
+    } flee encounter (ouro >= preco) {
+        item = "Escudo de Bronze";
+    } flee {
+        item = "Poção";
+    }
+
+    {
+        equip hp ouro = ouro - preco;         // esconde o 'ouro' de fora (gera um aviso)
+        say "Comprou: " + item + ". Troco: " + ouro;
+    }
+
+    encounter (!(ouro < 0) || -preco > 0) {
+        say "Volte sempre, aventureiro!";
+    }
+}

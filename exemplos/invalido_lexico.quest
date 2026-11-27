@@ -1,0 +1,8 @@
+// Erros léxicos: caracteres que não existem na linguagem.
+// O léxico reporta cada um, descarta o caractere e continua lendo.
+quest Lexico {
+    equip hp mana = 50; @
+    equip hp dano = 99999999999;
+    # equip flag pronto = mana > 10 && dano > 0;
+    say pronto;
+}

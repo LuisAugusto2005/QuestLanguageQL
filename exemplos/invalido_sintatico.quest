@@ -1,0 +1,11 @@
+// Erros sintáticos: o parser reporta o erro, se recupera e continua procurando outros
+quest Sintatico {
+    equip hp vida = 100
+    equip hp mana = 30;
+    vida = vida + * 2;
+    encounter (vida > 0 {
+        say "ainda de pé";
+    }
+    equip = 5;
+    say "fim";
+}
